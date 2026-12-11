@@ -1,0 +1,7 @@
+fastapi==0.115.14
+uvicorn[standard]==0.56.0
+httpx==0.29.0
+feedparser==6.0.14
+APScheduler==3.10.4
+python-dotenv==1.2.4
+truststore==0.10.4

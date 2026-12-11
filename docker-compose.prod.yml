@@ -1,0 +1,33 @@
+# Production: ThreatWatch behind Caddy, which gets and renews HTTPS certificates itself.
+# Run with:  docker compose -f docker-compose.prod.yml up -d --build
+# (deploy/setup.sh does this for you on a new server.)
+services:
+  threatwatch:
+    build: .
+    env_file: .env
+    environment:
+      COOKIE_SECURE: "true"
+      AUTH_DISABLED: "false"
+    volumes:
+      - threatwatch-data:/app/data
+    restart: unless-stopped
+
+  caddy:
+    image: public.ecr.aws/docker/library/caddy:2-alpine
+    depends_on:
+      - threatwatch
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, e.g. 1-2-3-4.sslip.io}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  threatwatch-data:
+  caddy-data:
+  caddy-config:

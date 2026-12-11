@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0"><channel><title>All Feed</title>
+<item><title>Active exploitation of vulnerability affecting Microsoft .NET Framework ASP.NET</title>
+<link>https://www.ncsc.gov.uk/news/example-net</link>
+<description>The NCSC is urging UK organisations to mitigate CVE-2020-29583 immediately.</description>
+<pubDate>Wed, 09 Dec 2026 12:00:00 +0000</pubDate></item>
+<item><title>Blog post</title><link>https://www.ncsc.gov.uk/blog/x</link>
+<description>No CVEs here.</description><pubDate>Tue, 08 Dec 2026 09:00:00 +0000</pubDate></item>
+</channel></rss>
