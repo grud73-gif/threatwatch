@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 from .. import db
 from ..config import settings
-from .base import Source
+from .base import Source, safe_domain, safe_url
 
 UNKNOWN = {"", "not found", "unknown", "n/a", "none", "null"}
 
@@ -37,12 +37,13 @@ def _press(v) -> str | None:
     out = []
     items = v if isinstance(v, list) else [v] if v else []
     for it in items:
-        if isinstance(it, str) and it.startswith("http"):
-            out.append({"title": None, "url": it})
+        if isinstance(it, str) and safe_url(it):
+            out.append({"title": None, "url": safe_url(it)})
         elif isinstance(it, dict):
-            url = it.get("url") or it.get("link") or it.get("source")
-            if url and str(url).startswith("http"):
-                out.append({"title": it.get("title") or it.get("name"), "url": url})
+            url = safe_url(it.get("url") or it.get("link") or it.get("source"))
+            if url:
+                title = it.get("title") or it.get("name")
+                out.append({"title": str(title)[:300] if title else None, "url": url})
     return json.dumps(out[:10]) if out else None
 
 
@@ -65,8 +66,8 @@ def normalise(item: dict) -> dict | None:
         "discovered": discovered,
         "discovered_day": discovered[:10],
         "source": "ransomware.live",
-        "source_url": _clean(item.get("url")) or "https://www.ransomware.live/",
-        "domain": _clean(item.get("domain") or item.get("website")),
+        "source_url": safe_url(_clean(item.get("url"))) or "https://www.ransomware.live/",
+        "domain": safe_domain(_clean(item.get("domain") or item.get("website"))),
         # What's impacted. claim_url / screenshot point at the criminal leak site: never stored.
         "description": (_clean(item.get("description")) or "")[:1500] or None,
         # Some groups put the size only in their note, e.g. "Status: Not paid | Data size: 149.5 MB"

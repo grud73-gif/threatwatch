@@ -36,11 +36,33 @@ async def lifespan(app: FastAPI):
     scheduler.stop()
 
 
+# Browser security policy for every response. Scripts, data and fonts only from this site;
+# inline styles are allowed because the charts and map set them.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; font-src 'self'; manifest-src 'self'; "
+        "worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+
 _api_docs = os.getenv("ENABLE_API_DOCS", "false").lower() == "true"
 app = FastAPI(title="ThreatWatch", version="1.1", lifespan=lifespan,
               docs_url="/api/docs" if _api_docs else None, redoc_url=None,
               openapi_url="/api/openapi.json" if _api_docs else None)
 User = Depends(auth.require_user)
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    return response
 
 
 # ---------- helpers ----------

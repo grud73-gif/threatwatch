@@ -51,8 +51,23 @@ export function Delta({ current, previous }) {
   );
 }
 
-export const Ext = ({ href, children, className = "" }) => (
-  <a href={href} target="_blank" rel="noopener noreferrer" className={`hover:text-cyan-300 hover:underline ${className}`}>
-    {children}
-  </a>
-);
+// Only ordinary web links are ever made clickable. Feed data partly comes from criminal
+// leak sites, so anything else (javascript:, data:, Tor addresses) is shown as plain text.
+export const safeHref = (href) => {
+  try {
+    const u = new URL(href);
+    return (u.protocol === "https:" || u.protocol === "http:") && !u.hostname.endsWith(".onion") ? u.href : null;
+  } catch {
+    return null;
+  }
+};
+
+export const Ext = ({ href, children, className = "" }) => {
+  const safe = safeHref(href);
+  if (!safe) return <span className={className}>{children}</span>;
+  return (
+    <a href={safe} target="_blank" rel="noopener noreferrer" className={`hover:text-cyan-300 hover:underline ${className}`}>
+      {children}
+    </a>
+  );
+};

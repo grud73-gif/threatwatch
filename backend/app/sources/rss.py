@@ -8,7 +8,7 @@ import feedparser
 
 from .. import db
 from ..config import settings
-from .base import CVE_RE, Source
+from .base import CVE_RE, Source, safe_url
 
 TAG_RE = re.compile(r"<[^>]+>")
 
@@ -41,7 +41,7 @@ class RssSource(Source):
                 continue
             parsed = feedparser.parse(r.content)
             for e in parsed.entries:
-                link = e.get("link")
+                link = safe_url(e.get("link"))
                 title = _text(e.get("title"), 300)
                 if not (link and title):
                     continue

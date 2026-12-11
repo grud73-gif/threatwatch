@@ -36,6 +36,9 @@ behind [Caddy](https://caddyserver.com), which gets and renews the certificate i
 Update with `sudo bash threatwatch/deploy/update.sh`. Over HTTPS the dashboard can be
 installed as an app on desktop and phone.
 
+It also turns on automatic security updates, with a reboot at 04:00 UTC only when an
+update needs one (ThreatWatch restarts by itself). Re-running `setup.sh` is safe.
+
 The production stack is `Dockerfile` (API + pre-built dashboard in one image) and
 `docker-compose.prod.yml` (ThreatWatch + Caddy). On a server the login cookie is HTTPS-only
 and five wrong passwords lock an address out for 15 minutes.

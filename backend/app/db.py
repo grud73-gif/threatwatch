@@ -180,8 +180,20 @@ def _add_columns(conn: sqlite3.Connection) -> set[str]:
     return added
 
 
+def _scrub_links(conn: sqlite3.Connection):
+    """Remove any non-web links stored before link checking existed."""
+    conn.execute("""UPDATE incidents SET source_url='https://www.ransomware.live/'
+                    WHERE source_url IS NULL OR (lower(source_url) NOT LIKE 'http://%'
+                    AND lower(source_url) NOT LIKE 'https://%') OR lower(source_url) LIKE '%.onion%'""")
+    conn.execute("""UPDATE incidents SET domain=NULL WHERE domain LIKE '%:%' OR domain LIKE '% %'
+                    OR domain LIKE '%/%' OR lower(domain) LIKE '%.onion'""")
+    conn.execute("""DELETE FROM alerts WHERE (lower(url) NOT LIKE 'http://%' AND lower(url) NOT LIKE 'https://%')
+                    OR lower(url) LIKE '%.onion%'""")
+
+
 def _migrate(conn: sqlite3.Connection):
     _add_columns(conn)
+    _scrub_links(conn)
     if not conn.execute("SELECT 1 FROM meta WHERE key='watchlist_seeded'").fetchone():
         for value, aliases in DEFAULT_WATCHES:
             conn.execute(

@@ -15,6 +15,40 @@ log = logging.getLogger("threatwatch.sources")
 
 USER_AGENT = "ThreatWatch/1.0 (situational-awareness dashboard; metadata only)"
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
+HOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+$")
+
+
+def safe_url(value) -> str | None:
+    """A link from a feed, only if it's an ordinary http(s) web address.
+
+    Feed data partly originates from criminal leak sites, so anything else (javascript:,
+    data:, odd characters, Tor .onion addresses) is dropped rather than stored or shown."""
+    from urllib.parse import urlsplit
+    if not value or not isinstance(value, str):
+        return None
+    url = value.strip()
+    if len(url) > 2000 or any(c.isspace() or ord(c) < 32 for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme.lower() not in ("http", "https") or not HOST_RE.match(host) or host.endswith(".onion"):
+        return None
+    return url
+
+
+def safe_domain(value) -> str | None:
+    """A bare hostname such as example.co.uk, or None."""
+    if not value or not isinstance(value, str):
+        return None
+    host = value.strip().lower()
+    for prefix in ("https://", "http://"):
+        if host.startswith(prefix):
+            host = host[len(prefix):]
+    host = host.split("/")[0].removeprefix("www.")
+    return host if HOST_RE.match(host) and not host.endswith(".onion") else None
 
 
 class Source(ABC):
