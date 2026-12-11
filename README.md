@@ -105,10 +105,19 @@ Leak-site addresses in the source data are never stored or linked.
   set, notifications still show in the dashboard. **Send test spike** sends a labelled test
   through every configured channel.
 
-## Login
+## Login and users
 
-Username and password from `.env`, with a signed session cookie (12 hours by default).
-The backend refuses all logins if `ADMIN_PASSWORD` is empty.
+- **Owner**: `ADMIN_USERNAME` / `ADMIN_PASSWORD` from `.env`. Always an admin, can't be removed
+  from the dashboard, and is how you get back in if locked out. Logins are refused if
+  `ADMIN_PASSWORD` is empty or the example value.
+- **Everyone else**: an admin adds them from the account menu (top right) → **Users**. A strong
+  password is generated and shown once to pass on; only a salted scrypt hash is stored.
+  People change their own password from the same menu.
+- **Roles**: admins manage users; members can do everything else. Removing someone or
+  resetting their password signs them out everywhere immediately.
+- Status changes and watchlist entries record who made them.
+
+Sessions last 12 hours (`SESSION_HOURS`).
 
 For SSO, put the app behind an identity-aware proxy (oauth2-proxy with Entra ID or
 Google, Cloudflare Access, Azure App Proxy), set `AUTH_DISABLED=true`, and make sure

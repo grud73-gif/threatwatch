@@ -111,14 +111,15 @@ def login(body: Login, request: Request, response: Response):
     ip = request.client.host if request.client else "unknown"
     if auth.too_many_attempts(ip):
         raise HTTPException(429, "Too many wrong attempts. Try again in 15 minutes.")
-    if not auth.check_credentials(body.username, body.password):
+    account = auth.check_credentials(body.username, body.password)
+    if not account:
         auth.record_failure(ip)
         raise HTTPException(401, "Wrong username or password")
     auth.clear_failures(ip)
-    response.set_cookie(auth.COOKIE, auth.make_token(body.username), httponly=True,
+    response.set_cookie(auth.COOKIE, auth.make_token(account), httponly=True,
                         secure=auth.COOKIE_SECURE, samesite="strict",
                         max_age=settings.session_hours * 3600)
-    return {"user": body.username}
+    return {"user": account["username"], "role": account["role"]}
 
 
 @app.post("/api/logout")
@@ -128,8 +129,114 @@ def logout(response: Response):
 
 
 @app.get("/api/me")
-def me(user: str = User):
-    return {"user": user, "auth_disabled": auth.AUTH_DISABLED}
+def me(account: dict = Depends(auth.current_account)):
+    return {"user": account["username"], "role": account["role"], "owner": account.get("owner", False),
+            "auth_disabled": auth.AUTH_DISABLED}
+
+
+class PasswordChange(BaseModel):
+    current: str
+    new: str
+
+
+@app.post("/api/me/password")
+def change_own_password(body: PasswordChange, response: Response,
+                        account: dict = Depends(auth.current_account)):
+    if account.get("owner"):
+        raise HTTPException(400, "The owner password is set in the server's .env file. "
+                                 "Change ADMIN_PASSWORD there, then run the update command.")
+    if not auth.check_credentials(account["username"], body.current):
+        raise HTTPException(400, "Your current password isn't right.")
+    if problem := auth.password_problem(body.new):
+        raise HTTPException(400, problem)
+    with db.tx() as conn:
+        conn.execute("UPDATE users SET password_hash=? WHERE username=?",
+                     (auth.hash_password(body.new), account["username"]))
+    # keep this browser signed in; every other session for this user ends
+    response.set_cookie(auth.COOKIE, auth.make_token(account["username"]), httponly=True,
+                        secure=auth.COOKIE_SECURE, samesite="strict",
+                        max_age=settings.session_hours * 3600)
+    return {"ok": True}
+
+
+# ---------- users (admins only) ----------
+
+class NewUser(BaseModel):
+    username: str
+    display_name: str | None = None
+    role: Literal["admin", "member"] = "member"
+
+
+class UserUpdate(BaseModel):
+    role: Literal["admin", "member"] | None = None
+    display_name: str | None = None
+
+
+def _user_list() -> list[dict]:
+    owner = auth.owner_name()
+    rows = [{"id": 0, "username": owner, "display_name": "Owner (from server settings)", "role": "admin",
+             "created": None, "created_by": None, "last_login": None, "owner": True}]
+    rows += [dict(r, owner=False) for r in db.rows(
+        "SELECT id, username, display_name, role, created, created_by, last_login FROM users ORDER BY username")]
+    return rows
+
+
+@app.get("/api/users")
+def list_users(admin: dict = Depends(auth.require_admin)):
+    return _user_list()
+
+
+@app.post("/api/users")
+def add_user(body: NewUser, admin: dict = Depends(auth.require_admin)):
+    username = auth.clean_username(body.username)
+    if not auth.USERNAME_RE.match(username):
+        raise HTTPException(400, "Use 2-64 letters, numbers or . _ @ + - (an email address works well).")
+    if username == auth.owner_name() or db.one("SELECT 1 FROM users WHERE username=?", (username,)):
+        raise HTTPException(400, "That username is already taken.")
+    password = auth.generate_password()
+    with db.tx() as conn:
+        conn.execute(
+            """INSERT INTO users (username, display_name, role, password_hash, created, created_by)
+               VALUES (?,?,?,?,?,?)""",
+            (username, (body.display_name or "").strip()[:80] or None, body.role,
+             auth.hash_password(password), db.utcnow(), admin["username"]))
+    # The password is returned once, for the admin to pass on. It is never stored.
+    return {"username": username, "password": password, "users": _user_list()}
+
+
+@app.post("/api/users/{user_id}/reset-password")
+def reset_password(user_id: int, admin: dict = Depends(auth.require_admin)):
+    row = db.one("SELECT username FROM users WHERE id=?", (user_id,))
+    if not row:
+        raise HTTPException(404, "No such user")
+    password = auth.generate_password()
+    with db.tx() as conn:
+        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (auth.hash_password(password), user_id))
+    return {"username": row["username"], "password": password}
+
+
+@app.patch("/api/users/{user_id}")
+def update_user(user_id: int, body: UserUpdate, admin: dict = Depends(auth.require_admin)):
+    if not db.one("SELECT 1 FROM users WHERE id=?", (user_id,)):
+        raise HTTPException(404, "No such user")
+    with db.tx() as conn:
+        if body.role:
+            conn.execute("UPDATE users SET role=? WHERE id=?", (body.role, user_id))
+        if body.display_name is not None:
+            conn.execute("UPDATE users SET display_name=? WHERE id=?", (body.display_name.strip()[:80] or None, user_id))
+    return _user_list()
+
+
+@app.delete("/api/users/{user_id}")
+def remove_user(user_id: int, admin: dict = Depends(auth.require_admin)):
+    row = db.one("SELECT username FROM users WHERE id=?", (user_id,))
+    if not row:
+        raise HTTPException(404, "No such user")
+    if row["username"] == admin["username"]:
+        raise HTTPException(400, "You can't remove yourself.")
+    with db.tx() as conn:
+        conn.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return _user_list()
 
 
 @app.get("/api/health")
@@ -186,7 +293,7 @@ def incidents(f: Filters = Depends(filters), limit: int = Query(100, le=1000), o
     total = db.one(f"SELECT COUNT(*) n FROM incidents WHERE {where}", params)["n"]
     items = db.rows(
         f"""SELECT id, victim, country, sector, grp AS "group", discovered, source, source_url,
-                   domain, status, notes, data_size FROM incidents WHERE {where}
+                   domain, status, notes, data_size, updated_by, updated_at FROM incidents WHERE {where}
             ORDER BY discovered DESC LIMIT ? OFFSET ?""",
         (*params, limit, offset),
     )
@@ -207,6 +314,8 @@ def update_incident(incident_id: int, body: IncidentUpdate, user: str = User):
             conn.execute("UPDATE incidents SET status=? WHERE id=?", (body.status, incident_id))
         if body.notes is not None:
             conn.execute("UPDATE incidents SET notes=? WHERE id=?", (body.notes[:2000], incident_id))
+        conn.execute("UPDATE incidents SET updated_by=?, updated_at=? WHERE id=?",
+                     (user, db.utcnow(), incident_id))
     return db.one("SELECT * FROM incidents WHERE id=?", (incident_id,))
 
 
@@ -302,7 +411,8 @@ def _technique_base(t: dict) -> tuple[str, str]:
 @app.get("/api/incidents/{incident_id}")
 def incident_detail(incident_id: int, user: str = User):
     i = db.one("""SELECT id, victim, country, sector, grp AS "group", discovered, attack_date, source,
-                         source_url, domain, status, notes, description, data_size, press
+                         source_url, domain, status, notes, description, data_size, press,
+                         updated_by, updated_at
                   FROM incidents WHERE id=?""", (incident_id,))
     if not i:
         raise HTTPException(404, "No such incident")
@@ -562,9 +672,9 @@ def add_watch(body: Watch, user: str = User):
         raise HTTPException(400, "Value is required")
     aliases = _clean_aliases(body.aliases) if body.kind == "organisation" else ""
     with db.tx() as conn:
-        conn.execute("""INSERT INTO watchlist (kind, value, aliases) VALUES (?,?,?)
+        conn.execute("""INSERT INTO watchlist (kind, value, aliases, created_by) VALUES (?,?,?,?)
                         ON CONFLICT(kind, value) DO UPDATE SET aliases=excluded.aliases""",
-                     (body.kind, value, aliases))
+                     (body.kind, value, aliases, user))
     return get_watchlist(user)
 
 

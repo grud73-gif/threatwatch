@@ -9,7 +9,8 @@ function StatusEditor({ item, onSaved }) {
   const [busy, setBusy] = useState(false);
   if (!open)
     return (
-      <button onClick={() => setOpen(true)} title={item.notes || "Change status"} className="hover:opacity-80">
+      <button onClick={() => setOpen(true)} className="hover:opacity-80"
+        title={[item.notes, item.updated_by && `Set by ${item.updated_by}`].filter(Boolean).join(" · ") || "Change status"}>
         <StatusBadge status={item.status} />
         {item.notes && <span className="ml-1 text-[10px] text-slate-500">✎</span>}
       </button>

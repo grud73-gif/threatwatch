@@ -93,6 +93,17 @@ CREATE TABLE IF NOT EXISTS meta (
     value TEXT
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE,      -- lower-case; an email address works well
+    display_name  TEXT,
+    role          TEXT NOT NULL DEFAULT 'member',  -- admin | member
+    password_hash TEXT NOT NULL,             -- salted scrypt, never the password itself
+    created       TEXT NOT NULL,
+    created_by    TEXT,
+    last_login    TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
     id        INTEGER PRIMARY KEY AUTOINCREMENT,
     kind      TEXT NOT NULL,       -- watchlist | spike | test
@@ -147,8 +158,9 @@ DEFAULT_WATCHES = [
 
 # Columns added after the first release; created on start-up if missing.
 NEW_COLUMNS = {
-    "watchlist": [("aliases", "TEXT NOT NULL DEFAULT ''")],
-    "incidents": [("description", "TEXT"), ("data_size", "TEXT"), ("attack_date", "TEXT"), ("press", "TEXT")],
+    "watchlist": [("aliases", "TEXT NOT NULL DEFAULT ''"), ("created_by", "TEXT")],
+    "incidents": [("description", "TEXT"), ("data_size", "TEXT"), ("attack_date", "TEXT"), ("press", "TEXT"),
+                  ("updated_by", "TEXT"), ("updated_at", "TEXT")],
     "groups": [("ttps", "TEXT"), ("tools", "TEXT"), ("cves", "TEXT"), ("profile_url", "TEXT"),
                ("profile_checked", "TEXT")],
 }

@@ -10,13 +10,14 @@ import Overview from "./components/Overview";
 import Timeline from "./components/Timeline";
 import Vulns from "./components/Vulns";
 import Watchlist from "./components/Watchlist";
+import { AccountMenu, PasswordDrawer, UsersDrawer } from "./components/Account";
 import WorldMap from "./components/WorldMap";
 
 const REFRESH_MS = 60_000;
 const WINDOWS = [[1, "24 hours"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "1 year"]];
 
 function Login({ onDone }) {
-  const [u, setU] = useState("admin");
+  const [u, setU] = useState("");
   const [p, setP] = useState("");
   const [err, setErr] = useState("");
   return (
@@ -30,8 +31,8 @@ function Login({ onDone }) {
           <h1 className="text-lg font-semibold text-slate-50">ThreatWatch</h1>
           <p className="text-xs text-slate-400">Ransomware, exploited-vulnerability and government-alert intelligence.</p>
         </div>
-        <input className="inp w-full py-2 text-sm" value={u} onChange={(e) => setU(e.target.value)} placeholder="Username" autoComplete="username" />
-        <input className="inp w-full py-2 text-sm" type="password" value={p} onChange={(e) => setP(e.target.value)} placeholder="Password" autoComplete="current-password" autoFocus />
+        <input className="inp w-full py-2 text-sm" value={u} onChange={(e) => setU(e.target.value)} placeholder="Username or email" autoComplete="username" autoFocus />
+        <input className="inp w-full py-2 text-sm" type="password" value={p} onChange={(e) => setP(e.target.value)} placeholder="Password" autoComplete="current-password" />
         {err && <div className="text-xs text-rose-300">{err}</div>}
         <button className="btn btn-on w-full py-2 text-sm" type="submit">Sign in</button>
       </form>
@@ -57,6 +58,8 @@ function SourceHealth({ sources, onPoll }) {
 
 export default function App() {
   const [authed, setAuthed] = useState(null);
+  const [me, setMe] = useState({});
+  const [panel, setPanel] = useState("");
   const [tick, setTick] = useState(0);
   const [updated, setUpdated] = useState(new Date());
   const [f, setF] = useState({ days: 30, country: "", group: "", sector: "", status: "", q: "" });
@@ -68,8 +71,11 @@ export default function App() {
   const bump = useCallback(() => { setTick((t) => t + 1); setUpdated(new Date()); }, []);
 
   useEffect(() => {
-    api("/me").then(() => setAuthed(true)).catch((e) => setAuthed(e instanceof AuthError ? false : true));
+    api("/me").then((m) => { setMe(m); setAuthed(true); }).catch((e) => setAuthed(e instanceof AuthError ? false : true));
   }, []);
+  useEffect(() => {
+    if (authed) api("/me").then(setMe).catch(() => {});
+  }, [authed]);
   useEffect(() => {
     if (!authed) return;
     const id = setInterval(bump, REFRESH_MS);
@@ -114,7 +120,8 @@ export default function App() {
         <div className="flex items-center gap-2">
           <SourceHealth sources={src.data} onPoll={async (n) => { await api(`/sources/${n}/poll`, { method: "POST" }); bump(); }} />
           <button className="btn" onClick={bump}>Refresh</button>
-          <button className="btn" onClick={async () => { await api("/logout", { method: "POST" }); setAuthed(false); }}>Sign out</button>
+          <AccountMenu me={me} onUsers={() => setPanel("users")} onPassword={() => setPanel("password")}
+            onSignOut={async () => { await api("/logout", { method: "POST" }); setAuthed(false); setMe({}); }} />
         </div>
       </header>
 
@@ -187,6 +194,9 @@ export default function App() {
       <footer className="pb-4 pt-2 text-center text-[10.5px] text-slate-600">
         Sources: ransomware.live API, CISA KEV, ACSC, UK NCSC, The Record, BleepingComputer, NVD. Metadata only; no leaked data is collected.
       </footer>
+
+      {panel === "users" && <UsersDrawer me={me} onClose={() => setPanel("")} />}
+      {panel === "password" && <PasswordDrawer me={me} onClose={() => setPanel("")} />}
 
       <IncidentDrawer id={incident} tick={tick} onClose={() => setIncident(null)} onAuth={onAuth}
         onGroup={(g) => { setIncident(null); setDrawer(g); }} />

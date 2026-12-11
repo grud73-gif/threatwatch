@@ -70,7 +70,10 @@ export default function IncidentDrawer({ id, tick, onClose, onAuth, onGroup }) {
                   </ul>
                 </div>
               )}
-              {i.notes && <p className="mt-2 text-xs text-slate-300"><span className="text-slate-500">Your note:</span> {i.notes}</p>}
+              {i.notes && <p className="mt-2 text-xs text-slate-300"><span className="text-slate-500">Note:</span> {i.notes}</p>}
+              {i.updated_by && (
+                <p className="mt-1 text-[11px] text-slate-500">Status last set by {i.updated_by} on {fmtDate(i.updated_at)}.</p>
+              )}
             </Section>
 
             <Section
